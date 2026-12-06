@@ -31,7 +31,8 @@ async function bootstrap() {
   );
 
   const port = Number(process.env.PORT ?? 3001);
-  await app.listen(port);
-  console.log(`API listening on http://localhost:${port}`);
+  // Bind all interfaces so Render's port scanner can see the process.
+  await app.listen(port, '0.0.0.0');
+  console.log(`API listening on http://0.0.0.0:${port}`);
 }
 await bootstrap();
