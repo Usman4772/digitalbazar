@@ -1,12 +1,17 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
   Post,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { BusinessesService } from '../businesses/businesses.service.js';
 import {
   ApprovedBusiness,
@@ -59,5 +64,33 @@ export class AuthController {
     @CurrentPartner() partner: PartnerJwtPayload,
   ) {
     return this.businessesService.updateSettings(id, partner.sub, dto);
+  }
+
+  /** Upload or replace the shop-page cover banner (multipart field "cover"). */
+  @Post('me/businesses/:id/cover')
+  @UseGuards(PartnerGuard, ApprovedBusinessGuard)
+  @ApprovedBusiness({ source: 'param', key: 'id', required: true })
+  @UseInterceptors(
+    FileInterceptor('cover', {
+      storage: memoryStorage(),
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  updateCover(
+    @Param('id') id: string,
+    @UploadedFile() cover: Express.Multer.File | undefined,
+    @CurrentPartner() partner: PartnerJwtPayload,
+  ) {
+    return this.businessesService.updateCover(id, partner.sub, cover);
+  }
+
+  @Delete('me/businesses/:id/cover')
+  @UseGuards(PartnerGuard, ApprovedBusinessGuard)
+  @ApprovedBusiness({ source: 'param', key: 'id', required: true })
+  removeCover(
+    @Param('id') id: string,
+    @CurrentPartner() partner: PartnerJwtPayload,
+  ) {
+    return this.businessesService.removeCover(id, partner.sub);
   }
 }

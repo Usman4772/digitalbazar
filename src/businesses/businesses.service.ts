@@ -9,7 +9,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcryptjs';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import { CategoriesService } from '../categories/categories.service.js';
-import { CloudinaryService } from '../cloudinary/cloudinary.service.js';
+import {
+  COVER_TRANSFORMATION,
+  CloudinaryService,
+} from '../cloudinary/cloudinary.service.js';
 import {
   normalizePakistaniPhone,
   PAKISTANI_PHONE_MESSAGE,
@@ -34,12 +37,39 @@ import {
   BusinessStatus,
 } from './schemas/business.schema.js';
 
+
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
+const ALLOWED_COVER_TYPES = new Set(['jpeg', 'png', 'webp']);
+
+/** Detect the image format from the first bytes of the file. */
+export function sniffImageType(buffer?: Buffer): 'jpeg' | 'png' | 'webp' | null {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpeg';
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return 'png';
+  }
+  if (
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
 export type PartnerBusinessView = {
   id: string;
   name: string;
   slug: string;
   city: string;
   logoUrl: string;
+  /** Wide banner on the public shop page; unset = branded gradient. */
+  coverUrl?: string | null;
   description: string;
   status: BusinessStatus | string;
   address?: string;
@@ -264,6 +294,7 @@ export class BusinessesService {
         slug: business.slug,
         city: business.city,
         logoUrl: business.logoUrl,
+        coverUrl: business.coverUrl ?? null,
         description: business.description,
         status: business.status,
         address: business.address,
@@ -294,6 +325,50 @@ export class BusinessesService {
       (item) => item.id === String(business._id),
     );
     return updated;
+  }
+
+  /**
+   * Upload (or replace) the shop-page cover banner. The file type is checked
+   * from its magic bytes, not just the client-sent MIME type.
+   */
+  async updateCover(
+    businessId: string,
+    partnerId: string,
+    cover?: Express.Multer.File,
+  ) {
+    const business = await this.assertOwnedBy(businessId, partnerId);
+    if (!cover) {
+      throw new BadRequestException('Cover image is required');
+    }
+    if (cover.size > MAX_COVER_BYTES) {
+      throw new BadRequestException('Cover image must be 5MB or smaller');
+    }
+    if (!ALLOWED_COVER_TYPES.has(sniffImageType(cover.buffer) ?? '')) {
+      throw new BadRequestException('Cover must be a JPG, PNG, or WebP image');
+    }
+    const upload = await this.cloudinaryService.uploadImage(
+      cover,
+      'business-covers',
+      COVER_TRANSFORMATION,
+    );
+    business.coverUrl = upload.secure_url;
+    await business.save();
+    return this.partnerView(businessId, partnerId);
+  }
+
+  /** Remove the cover; the public shop page falls back to the gradient. */
+  async removeCover(businessId: string, partnerId: string) {
+    const business = await this.assertOwnedBy(businessId, partnerId);
+    business.coverUrl = undefined;
+    await business.save();
+    return this.partnerView(businessId, partnerId);
+  }
+
+  private async partnerView(businessId: string, partnerId: string) {
+    const [view] = (await this.listForPartner(partnerId)).filter(
+      (item) => item.id === businessId,
+    );
+    return view;
   }
 
   async assertOwnedBy(

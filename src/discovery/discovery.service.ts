@@ -807,6 +807,7 @@ export class DiscoveryService {
         description: row.description,
         address: row.address,
         location: row.location,
+        coverUrl: row.coverUrl,
         deliveryFee: row.deliveryFee ?? 0,
         productCount: countByBusiness.get(String(row._id)) ?? 0,
         category: category

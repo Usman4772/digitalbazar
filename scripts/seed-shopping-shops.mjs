@@ -393,6 +393,8 @@ for (let i = 0; i < SHOPS.length; i += 1) {
     deliveryAreas: [shop.city],
     estimatedDelivery: '2–4 days',
     whatsappPhone: phone,
+    commissionPercent: 5,
+    commissionSetAt: new Date(),
     secondaryCategoryIds: [],
     socialLinks: {},
     createdAt: new Date(),
