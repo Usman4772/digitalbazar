@@ -5,6 +5,11 @@ import {
   isDiscountActive,
 } from '../products/product-pricing.js';
 import { DiscountType } from '../products/schemas/product.schema.js';
+import {
+  effectiveOptionScheme as effectiveScheme,
+  optionLabelFor,
+  type OptionSchemeId,
+} from '../products/option-schemes.js';
 
 function toIsoOrNull(value: Date | string | null | undefined) {
   if (value == null || value === '') return null;
@@ -73,6 +78,8 @@ export type PublicQuickAdd = {
   variantId: string;
   color: string | null;
   size: string;
+  /** Option name for the size value ("Size", "Volume", …); null = no options. */
+  optionLabel: string | null;
 };
 
 export type PublicProductCard = {
@@ -95,6 +102,10 @@ export type PublicProductCard = {
   colors: PublicColorSwatch[];
   /** Set when there is exactly one in-stock option, so a card can add it directly. */
   quickAdd: PublicQuickAdd | null;
+  /** Option scheme id ("letter", "shoe", "ring", "volume", "none", …). */
+  optionScheme: OptionSchemeId;
+  /** Storefront label for the option picker; null when the product has no options. */
+  optionLabel: string | null;
   business: PublicBusinessRef;
 };
 
@@ -157,9 +168,18 @@ export function toPublicProduct(
           variantId: String(options[0].s._id),
           color: options[0].v.color ?? null,
           size: options[0].s.size,
+          optionLabel: null as string | null,
         }
       : null;
   const endsAt = earliestDiscountEndsAt(variants, now);
+  const optionScheme = effectiveScheme({
+    optionScheme: product.optionScheme as string | null | undefined,
+    colorVariants: variants,
+  });
+  const optionLabel = optionLabelFor(
+    optionScheme,
+    (product.optionLabel as string | null | undefined) ?? null,
+  );
 
   return {
     id: String(product._id),
@@ -184,7 +204,9 @@ export function toPublicProduct(
         hex: v.hex ?? null,
         inStock: stockOf(v) > 0,
       })),
-    quickAdd,
+    quickAdd: quickAdd ? { ...quickAdd, optionLabel } : null,
+    optionScheme,
+    optionLabel,
     business: toBusinessRef(business),
   };
 }
@@ -238,4 +260,13 @@ export function parseExcludeIds(raw?: string): Types.ObjectId[] {
     .map((id) => id.trim())
     .filter((id) => Types.ObjectId.isValid(id))
     .map((id) => new Types.ObjectId(id));
+}
+
+/** Storefront option label of a raw product document (null = no options). */
+export function productOptionLabel(product: {
+  optionScheme?: string | null;
+  optionLabel?: string | null;
+  colorVariants?: { sizes?: { size: string }[] }[];
+}): string | null {
+  return optionLabelFor(effectiveScheme(product), product.optionLabel ?? null);
 }

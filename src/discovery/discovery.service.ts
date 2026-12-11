@@ -24,6 +24,7 @@ import {
   shuffle,
   toPublicProduct,
   toPublicProductDetail,
+  productOptionLabel,
   type PublicBusinessCard,
 } from './discovery.helpers.js';
 import type { CartLineDto } from './dto/cart-validate.dto.js';
@@ -1043,6 +1044,7 @@ export class DiscoveryService {
         color: colorVariant.color ?? null,
         hex: colorVariant.hex ?? null,
         size: size.size,
+        optionLabel: productOptionLabel(product),
         qty: line.qty,
         listPrice: colorVariant.price,
         unitPrice: effectiveSellingPrice(colorVariant),

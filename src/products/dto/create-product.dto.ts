@@ -5,6 +5,7 @@ import {
   IsArray,
   IsDate,
   IsEnum,
+  IsIn,
   IsInt,
   IsMongoId,
   IsNumber,
@@ -18,7 +19,14 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { PRODUCT_SIZES, type ProductSize } from '../product-sizes.js';
+import { PRODUCT_SIZES } from '../product-sizes.js';
+import {
+  MAX_OPTION_LABEL_LENGTH,
+  MAX_OPTION_VALUE_LENGTH,
+  MAX_OPTION_VALUES,
+  OPTION_SCHEME_IDS,
+  type OptionSchemeId,
+} from '../option-schemes.js';
 import { DiscountType } from '../schemas/product.schema.js';
 
 export class VariantSizeDto {
@@ -27,8 +35,10 @@ export class VariantSizeDto {
   @IsMongoId()
   _id?: string;
 
+  /** Option value, e.g. "M", "42/8", "18", "50ml" or "Standard" (no options). */
   @IsString()
-  size: ProductSize;
+  @MaxLength(MAX_OPTION_VALUE_LENGTH)
+  size: string;
 
   @Type(() => Number)
   @IsInt()
@@ -101,6 +111,7 @@ export class ColorVariantDto {
 
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_OPTION_VALUES)
   @ValidateNested({ each: true })
   @Type(() => VariantSizeDto)
   sizes: VariantSizeDto[];
@@ -141,6 +152,23 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ColorVariantDto)
   colorVariants: ColorVariantDto[];
+
+  /** Category slug; defaults to the business category. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
+
+  /** Option scheme; inferred from the size values when omitted (older clients). */
+  @IsOptional()
+  @IsIn(OPTION_SCHEME_IDS)
+  optionScheme?: OptionSchemeId;
+
+  /** Storefront label for the custom scheme. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_OPTION_LABEL_LENGTH)
+  optionLabel?: string;
 }
 
 export { PRODUCT_SIZES };

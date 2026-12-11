@@ -25,6 +25,7 @@ import {
   stockStatusFromTotal,
 } from '../products/product-pricing.js';
 import { findVariant } from '../products/product-variants.js';
+import { productOptionLabel } from '../discovery/discovery.helpers.js';
 import {
   DiscountType,
   Product,
@@ -57,6 +58,7 @@ type PricedLine = {
   color: string | null;
   hex: string | null;
   size: string;
+  optionLabel: string | null;
   qty: number;
   unitPrice: number;
   listPrice: number;
@@ -200,6 +202,7 @@ export class CheckoutService {
         color: colorVariant.color ?? null,
         hex: colorVariant.hex ?? null,
         size: size.size,
+        optionLabel: productOptionLabel(product),
         qty: item.qty,
         unitPrice,
         listPrice: colorVariant.price,
@@ -260,6 +263,7 @@ export class CheckoutService {
           color: l.color,
           hex: l.hex,
           size: l.size,
+          optionLabel: l.optionLabel,
           qty: l.qty,
           unitPrice: l.unitPrice,
           listPrice: l.listPrice,
@@ -498,6 +502,7 @@ export class CheckoutService {
           color: i.color,
           hex: i.hex,
           size: i.size,
+          optionLabel: i.optionLabel,
           qty: i.qty,
           unitPrice: i.unitPrice,
           listPrice: i.listPrice,
@@ -561,6 +566,7 @@ export class CheckoutService {
           color: i.color,
           hex: i.hex,
           size: i.size,
+          optionLabel: i.optionLabel,
           qty: i.qty,
           unitPrice: i.unitPrice,
           listPrice: i.listPrice,

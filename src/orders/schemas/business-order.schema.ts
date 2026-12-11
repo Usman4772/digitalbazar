@@ -79,6 +79,14 @@ export class BusinessOrderItem {
   @Prop({ required: true })
   size: string;
 
+  /**
+   * What the size value is called ("Size", "Ring size", "Volume", …) at
+   * checkout time. Null when the product has no options (size = "Standard");
+   * missing on orders placed before option schemes — show as "Size".
+   */
+  @Prop({ type: String, default: undefined })
+  optionLabel?: string | null;
+
   @Prop({ required: true, min: 1 })
   qty: number;
 

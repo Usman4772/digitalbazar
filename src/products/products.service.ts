@@ -23,7 +23,15 @@ import {
   stockStatusFromTotal,
 } from './product-pricing.js';
 import { StockStatus } from './schemas/product.schema.js';
-import { isProductSize, PRODUCT_SIZES } from './product-sizes.js';
+import {
+  effectiveOptionScheme as effectiveScheme,
+  inferOptionScheme,
+  isSchemeAllowed,
+  OPTION_SCHEMES,
+  optionLabelFor,
+  validateOptionRows,
+  type OptionSchemeId,
+} from './option-schemes.js';
 import {
   DiscountType,
   Product,
@@ -38,6 +46,13 @@ type ExistingVariant = {
   color: string | null;
   images: string[];
   sizes: { _id: Types.ObjectId; size: string; stock: number }[];
+};
+
+/** Option settings resolved for a create/update. */
+type OptionContext = {
+  category: string | null;
+  scheme: OptionSchemeId;
+  customLabel: string | null;
 };
 
 type NormalizedVariant = {
@@ -106,6 +121,7 @@ export class ProductsService {
     input: ColorVariantDto[],
     files: Express.Multer.File[],
     existing: ExistingVariant[] = [],
+    scheme: OptionSchemeId = 'letter',
   ): Promise<NormalizedVariant[]> {
     if (!input?.length) {
       throw new BadRequestException('Add at least one color / variant');
@@ -159,34 +175,29 @@ export class ProductsService {
         );
       }
 
-      // Sizes
-      if (!variant.sizes?.length) {
-        throw new BadRequestException(`Select at least one size for ${label}`);
+      // Options (sizes, ring sizes, volume, … or a single "Standard" row)
+      let rows: ReturnType<typeof validateOptionRows>;
+      try {
+        rows = validateOptionRows(scheme, variant.sizes, label);
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
       }
-      const seenSizes = new Set<string>();
-      const sizes = variant.sizes.map((row) => {
-        const size = String(row.size).toUpperCase();
-        if (!isProductSize(size)) {
-          throw new BadRequestException(
-            `Invalid size "${row.size}". Allowed: ${PRODUCT_SIZES.join(', ')}`,
-          );
-        }
-        if (seenSizes.has(size)) {
-          throw new BadRequestException(`Duplicate size ${size} in ${label}`);
-        }
-        seenSizes.add(size);
-        const stock = Math.floor(Number(row.stock));
-        if (!Number.isFinite(stock) || stock < 0) {
-          throw new BadRequestException(`Invalid stock for ${label} ${size}`);
-        }
+      const sizes = rows.map((row) => {
         const previousSize =
           (row._id &&
             previous?.sizes.find((s) => String(s._id) === row._id)) ||
-          previous?.sizes.find((s) => s.size === size);
+          previous?.sizes.find(
+            (s) => s.size.toLowerCase() === row.size.toLowerCase(),
+          ) ||
+          // Switching a product to "no size": keep the old variant id when
+          // the colour had exactly one row, so carts stay valid.
+          (scheme === 'none' && previous?.sizes.length === 1
+            ? previous.sizes[0]
+            : undefined);
         return {
           _id: previousSize?._id ?? new Types.ObjectId(),
-          size,
-          stock,
+          size: row.size,
+          stock: row.stock,
         };
       });
 
@@ -265,6 +276,10 @@ export class ProductsService {
       }),
     );
     const summary = deriveProductSummary(variants);
+    const scheme = effectiveScheme(
+      doc as { optionScheme?: string | null; colorVariants?: { sizes?: { size: string }[] }[] },
+    );
+    const customLabel = (doc.optionLabel as string | null | undefined) ?? null;
 
     return {
       id: String(doc._id),
@@ -272,6 +287,10 @@ export class ProductsService {
       partnerId: String(doc.partnerId),
       name: doc.name as string,
       description: doc.description as string,
+      category: (doc.category as string | null | undefined) ?? null,
+      optionScheme: scheme,
+      optionLabel: optionLabelFor(scheme, customLabel),
+      customOptionLabel: scheme === 'custom' ? customLabel : null,
       colorVariants: variants,
       coverImage: variants[0]?.images[0] ?? null,
       minPrice: summary.minPrice,
@@ -357,22 +376,82 @@ export class ProductsService {
     return this.toPartnerView(await this.findOwned(id, partnerId));
   }
 
+  /**
+   * Works out category + option scheme for a save. The scheme must be one the
+   * category allows; a product may always keep the scheme it already has
+   * (older products in e.g. jewellery shops still use S/M/L).
+   */
+  private async resolveOptions(
+    business: { categoryId?: Types.ObjectId | string | null },
+    input: { category?: string; optionScheme?: OptionSchemeId; optionLabel?: string },
+    current: {
+      category: string | null;
+      scheme: OptionSchemeId | null;
+      customLabel: string | null;
+    } | null,
+    incomingValues: string[] | null,
+  ): Promise<OptionContext> {
+    let category = current?.category ?? null;
+    if (input.category !== undefined && input.category.trim() !== '') {
+      const slug = input.category.trim().toLowerCase();
+      if (!(await this.businessesService.isCategorySlug(slug))) {
+        throw new BadRequestException(`Unknown category "${input.category}"`);
+      }
+      category = slug;
+    }
+    if (!category) category = await this.businessesService.categorySlugOf(business);
+
+    const scheme: OptionSchemeId =
+      input.optionScheme ??
+      current?.scheme ??
+      (incomingValues ? inferOptionScheme(incomingValues) : 'letter');
+    if (!isSchemeAllowed(scheme, category) && scheme !== current?.scheme) {
+      throw new BadRequestException(
+        `${OPTION_SCHEMES[scheme].name} can't be used for ${category ?? 'this'} products`,
+      );
+    }
+    const customLabel =
+      scheme === 'custom'
+        ? (input.optionLabel ?? current?.customLabel ?? '').trim() || null
+        : null;
+    return { category, scheme, customLabel };
+  }
+
   async create(
     partnerId: string,
     dto: CreateProductDto,
     files: Express.Multer.File[] = [],
   ) {
-    await this.businessesService.assertOwnedBy(dto.businessId, partnerId);
+    const business = await this.businessesService.assertOwnedBy(
+      dto.businessId,
+      partnerId,
+    );
     if (!isValidObjectId(partnerId)) {
       throw new BadRequestException('Invalid partner id');
     }
 
-    const colorVariants = await this.normalizeVariants(dto.colorVariants, files);
+    const options = await this.resolveOptions(
+      business,
+      dto,
+      null,
+      (dto.colorVariants ?? []).flatMap((v) =>
+        (v.sizes ?? []).map((s) => String(s.size)),
+      ),
+    );
+    const colorVariants = await this.normalizeVariants(
+      dto.colorVariants,
+      files,
+      [],
+      options.scheme,
+    );
     const product = await this.productModel.create({
       businessId: new Types.ObjectId(dto.businessId),
       partnerId: new Types.ObjectId(partnerId),
       name: dto.name.trim(),
       description: dto.description.trim(),
+      category: options.category,
+      optionScheme: options.scheme,
+      optionLabel: options.customLabel,
       colorVariants,
       ...deriveProductSummary(colorVariants),
       isDeleted: false,
@@ -394,12 +473,48 @@ export class ProductsService {
       product.description = dto.description.trim();
     }
 
+    const plain = product.toObject() as unknown as {
+      category?: string | null;
+      optionScheme?: string | null;
+      optionLabel?: string | null;
+      colorVariants: ExistingVariant[];
+    };
+    const currentScheme = effectiveScheme(plain);
+    const optionsTouched =
+      dto.category !== undefined ||
+      dto.optionScheme !== undefined ||
+      dto.optionLabel !== undefined;
+    if (optionsTouched || dto.colorVariants !== undefined) {
+      const business = await this.businessesService.assertOwnedBy(
+        String(product.businessId),
+        partnerId,
+      );
+      const options = await this.resolveOptions(
+        business,
+        dto,
+        {
+          category: plain.category ?? null,
+          scheme: currentScheme,
+          customLabel: plain.optionLabel ?? null,
+        },
+        null,
+      );
+      if (options.scheme !== currentScheme && dto.colorVariants === undefined) {
+        throw new BadRequestException(
+          'Send the colours and sizes again when changing the size type',
+        );
+      }
+      product.set('category', options.category);
+      product.set('optionScheme', options.scheme);
+      product.set('optionLabel', options.customLabel);
+    }
+
     if (dto.colorVariants !== undefined) {
-      const existing = product.toObject().colorVariants as unknown as ExistingVariant[];
       const colorVariants = await this.normalizeVariants(
         dto.colorVariants,
         files,
-        existing,
+        plain.colorVariants,
+        product.optionScheme ?? currentScheme,
       );
       product.set('colorVariants', colorVariants);
       product.set(deriveProductSummary(colorVariants));

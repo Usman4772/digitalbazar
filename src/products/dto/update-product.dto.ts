@@ -3,11 +3,18 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsIn,
   IsOptional,
   IsString,
+  MaxLength,
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import {
+  MAX_OPTION_LABEL_LENGTH,
+  OPTION_SCHEME_IDS,
+  type OptionSchemeId,
+} from '../option-schemes.js';
 import { ColorVariantDto, parseColorVariants } from './create-product.dto.js';
 
 export class UpdateProductDto {
@@ -29,4 +36,18 @@ export class UpdateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ColorVariantDto)
   colorVariants?: ColorVariantDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
+
+  @IsOptional()
+  @IsIn(OPTION_SCHEME_IDS)
+  optionScheme?: OptionSchemeId;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_OPTION_LABEL_LENGTH)
+  optionLabel?: string;
 }

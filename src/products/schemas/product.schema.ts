@@ -1,6 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
-import { PRODUCT_SIZES, type ProductSize } from '../product-sizes.js';
+import {
+  MAX_OPTION_LABEL_LENGTH,
+  MAX_OPTION_VALUE_LENGTH,
+  OPTION_SCHEME_IDS,
+  type OptionSchemeId,
+} from '../option-schemes.js';
 
 export type ProductDocument = HydratedDocument<Product>;
 
@@ -18,15 +23,22 @@ export enum StockStatus {
 }
 
 /**
- * One purchasable size inside a color. Its `_id` IS the variant id that carts
- * and orders reference.
+ * One purchasable option (size, ring size, volume, …) inside a color. Its
+ * `_id` IS the variant id that carts and orders reference. Products without
+ * options keep a single row whose value is NO_OPTION_VALUE ("Standard").
+ * Valid values depend on the product's `optionScheme` (see option-schemes.ts).
  */
 @Schema({ _id: true })
 export class VariantSize {
   _id: Types.ObjectId;
 
-  @Prop({ type: String, enum: PRODUCT_SIZES, required: true })
-  size: ProductSize;
+  @Prop({
+    type: String,
+    required: true,
+    trim: true,
+    maxlength: MAX_OPTION_VALUE_LENGTH,
+  })
+  size: string;
 
   @Prop({ required: true, min: 0, default: 0 })
   stock: number;
@@ -95,6 +107,29 @@ export class Product {
 
   @Prop({ required: true, trim: true })
   description: string;
+
+  /**
+   * Category slug of this product (e.g. "shoes"). Null on products created
+   * before per-product categories — the business category is used instead.
+   */
+  @Prop({ type: String, default: null, trim: true, lowercase: true })
+  category: string | null;
+
+  /**
+   * Which option list the size rows use (letter, shoe, ring, volume, none, …).
+   * Null on older products — inferred from the stored size values.
+   */
+  @Prop({ type: String, enum: [...OPTION_SCHEME_IDS, null], default: null })
+  optionScheme: OptionSchemeId | null;
+
+  /** Storefront label for the "custom" scheme (e.g. "Storage"). */
+  @Prop({
+    type: String,
+    default: null,
+    trim: true,
+    maxlength: MAX_OPTION_LABEL_LENGTH,
+  })
+  optionLabel: string | null;
 
   /** Source of truth for images, price and stock. */
   @Prop({ type: [ColorVariantSchema], default: [] })

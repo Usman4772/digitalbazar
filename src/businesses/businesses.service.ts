@@ -371,6 +371,21 @@ export class BusinessesService {
     return view;
   }
 
+  /** Category slug of a business (null when unset or unknown). */
+  async categorySlugOf(business: {
+    categoryId?: Types.ObjectId | string | null;
+  }): Promise<string | null> {
+    const id = business.categoryId ? business.categoryId.toString() : '';
+    if (!isValidObjectId(id)) return null;
+    const category = await this.categoriesService.findById(id);
+    return category?.slug ?? null;
+  }
+
+  /** True when `slug` is one of the marketplace categories. */
+  async isCategorySlug(slug: string): Promise<boolean> {
+    return Boolean(await this.categoriesService.findBySlug(slug));
+  }
+
   async assertOwnedBy(
     businessId: string,
     partnerId: string,

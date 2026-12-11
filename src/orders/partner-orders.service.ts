@@ -92,6 +92,7 @@ export class PartnerOrdersService {
         color: i.color,
         hex: i.hex,
         size: i.size,
+        optionLabel: i.optionLabel,
         qty: i.qty,
         unitPrice: i.unitPrice,
         listPrice: i.listPrice,
