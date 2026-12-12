@@ -25,7 +25,7 @@ export class UpdateProductDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(10)
+  @MaxLength(600)
   description?: string;
 
   @IsOptional()

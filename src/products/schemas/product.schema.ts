@@ -105,7 +105,8 @@ export class Product {
   @Prop({ required: true, trim: true })
   name: string;
 
-  @Prop({ required: true, trim: true })
+  /** Optional free text; empty string when the partner left it blank. */
+  @Prop({ type: String, trim: true, default: '' })
   description: string;
 
   /**

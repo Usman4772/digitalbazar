@@ -184,7 +184,7 @@ export function toPublicProduct(
   return {
     id: String(product._id),
     name: product.name as string,
-    description: product.description as string,
+    description: (product.description as string | undefined) ?? '',
     images: variants[0]?.images ?? [],
     price: cheapest?.price ?? 0,
     sellingPrice: cheapest?.effectivePrice ?? 0,

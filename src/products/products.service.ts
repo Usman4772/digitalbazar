@@ -26,8 +26,6 @@ import { StockStatus } from './schemas/product.schema.js';
 import {
   effectiveOptionScheme as effectiveScheme,
   inferOptionScheme,
-  isSchemeAllowed,
-  OPTION_SCHEMES,
   optionLabelFor,
   validateOptionRows,
   type OptionSchemeId,
@@ -286,7 +284,7 @@ export class ProductsService {
       businessId: String(doc.businessId),
       partnerId: String(doc.partnerId),
       name: doc.name as string,
-      description: doc.description as string,
+      description: (doc.description as string | undefined) ?? '',
       category: (doc.category as string | null | undefined) ?? null,
       optionScheme: scheme,
       optionLabel: optionLabelFor(scheme, customLabel),
@@ -377,9 +375,8 @@ export class ProductsService {
   }
 
   /**
-   * Works out category + option scheme for a save. The scheme must be one the
-   * category allows; a product may always keep the scheme it already has
-   * (older products in e.g. jewellery shops still use S/M/L).
+   * Works out category + option scheme for a save. Any scheme may be used in
+   * any category (the partner decides); categories only suggest one in the UI.
    */
   private async resolveOptions(
     business: { categoryId?: Types.ObjectId | string | null },
@@ -405,11 +402,6 @@ export class ProductsService {
       input.optionScheme ??
       current?.scheme ??
       (incomingValues ? inferOptionScheme(incomingValues) : 'letter');
-    if (!isSchemeAllowed(scheme, category) && scheme !== current?.scheme) {
-      throw new BadRequestException(
-        `${OPTION_SCHEMES[scheme].name} can't be used for ${category ?? 'this'} products`,
-      );
-    }
     const customLabel =
       scheme === 'custom'
         ? (input.optionLabel ?? current?.customLabel ?? '').trim() || null
@@ -448,7 +440,7 @@ export class ProductsService {
       businessId: new Types.ObjectId(dto.businessId),
       partnerId: new Types.ObjectId(partnerId),
       name: dto.name.trim(),
-      description: dto.description.trim(),
+      description: (dto.description ?? '').trim(),
       category: options.category,
       optionScheme: options.scheme,
       optionLabel: options.customLabel,

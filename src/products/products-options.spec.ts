@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { describe, expect, it, vi } from 'vitest';
 import { ProductsService } from './products.service.js';
 import type { CreateProductDto } from './dto/create-product.dto.js';
+import { productOptionLabel } from '../discovery/discovery.helpers.js';
 
 const partnerId = new Types.ObjectId();
 const businessId = new Types.ObjectId();
@@ -111,10 +112,6 @@ describe('ProductsService option schemes', () => {
 
     const tech = makeService('audio');
     await expect(
-      tech.service.create(String(partnerId), dto([{ size: 'M', stock: 1 }], { optionScheme: 'letter' }), [image()]),
-    ).rejects.toThrow(/can't be used/);
-
-    await expect(
       tech.service.create(
         String(partnerId),
         dto([{ size: 'Standard', stock: 1 }], { optionScheme: 'none', category: 'spaceships' }),
@@ -123,7 +120,46 @@ describe('ProductsService option schemes', () => {
     ).rejects.toThrow(/Unknown category/);
   });
 
-  it('lets the partner pick a different category that allows the scheme', async () => {
+  it('lets any scheme be used in any category', async () => {
+    const { service, created } = makeService('audio');
+    const view = await service.create(
+      String(partnerId),
+      dto([{ size: 'M', stock: 1 }, { size: 'XL', stock: 2 }], { optionScheme: 'letter' }),
+      [image()],
+    );
+    expect(created[0].optionScheme).toBe('letter');
+    expect(view.optionLabel).toBe('Size');
+  });
+
+  it('saves a custom unit label and free-text values', async () => {
+    const { service, created } = makeService('furniture');
+    const view = await service.create(
+      String(partnerId),
+      dto([{ size: '12 inches', stock: 2 }, { size: 'Pack of 3', stock: 5 }], {
+        optionScheme: 'custom',
+        optionLabel: 'Length (inches)',
+      }),
+      [image()],
+    );
+    expect(created[0].optionScheme).toBe('custom');
+    expect(created[0].optionLabel).toBe('Length (inches)');
+    expect(view.optionLabel).toBe('Length (inches)');
+    expect(view.customOptionLabel).toBe('Length (inches)');
+    expect(view.colorVariants[0].sizes.map((r) => r.size)).toEqual(['12 inches', 'Pack of 3']);
+    expect(productOptionLabel(created[0] as never)).toBe('Length (inches)');
+  });
+
+  it('falls back to "Option" when a custom label is empty', async () => {
+    const { service } = makeService('gifts');
+    const view = await service.create(
+      String(partnerId),
+      dto([{ size: 'Large box', stock: 1 }], { optionScheme: 'custom' }),
+      [image()],
+    );
+    expect(view.optionLabel).toBe('Option');
+  });
+
+  it('lets the partner pick a different category', async () => {
     const { service, created } = makeService('gifts');
     await service.create(
       String(partnerId),
@@ -226,5 +262,63 @@ describe('ProductsService option schemes on update', () => {
     await expect(
       service.update(String(state._id), String(partnerId), { optionScheme: 'none' } as never),
     ).rejects.toThrow(/Send the colours and sizes again/);
+  });
+});
+
+describe('optional description and per-colour pricing', () => {
+  it('validates a create payload without a description', async () => {
+    const { plainToInstance } = await import('class-transformer');
+    const { validate } = await import('class-validator');
+    const { CreateProductDto } = await import('./dto/create-product.dto.js');
+    const { UpdateProductDto } = await import('./dto/update-product.dto.js');
+    const base = {
+      businessId: String(businessId),
+      name: 'No description product',
+      colorVariants: [{ price: 100, costPrice: 50, sizes: [{ size: 'Standard', stock: 1 }] }],
+    };
+    for (const body of [base, { ...base, description: '' }, { ...base, description: 'x' }]) {
+      const errors = await validate(plainToInstance(CreateProductDto, body));
+      expect(errors.filter((e) => e.property === 'description')).toEqual([]);
+    }
+    const tooLong = await validate(plainToInstance(CreateProductDto, { ...base, description: 'a'.repeat(601) }));
+    expect(tooLong.some((e) => e.property === 'description')).toBe(true);
+    expect(await validate(plainToInstance(UpdateProductDto, { description: '' }))).toEqual([]);
+  });
+
+  it('stores a blank description as an empty string', async () => {
+    const { service, created } = makeService('audio');
+    const view = await service.create(
+      String(partnerId),
+      dto([{ size: 'Standard', stock: 2 }], { optionScheme: 'none', description: undefined }),
+      [image()],
+    );
+    expect(created[0].description).toBe('');
+    expect(view.description).toBe('');
+  });
+
+  it('keeps an independent price, cost and discount per colour', async () => {
+    const { service } = makeService('clothing');
+    const view = await service.create(
+      String(partnerId),
+      {
+        businessId: String(businessId),
+        name: 'Two colour tee',
+        optionScheme: 'letter',
+        colorVariants: [
+          { color: 'Black', hex: '#1F1F1F', price: 2000, costPrice: 1000, sizes: [{ size: 'M', stock: 3 }] },
+          {
+            color: 'Red', hex: '#C0392B', price: 2500, costPrice: 1200,
+            discountType: 'percent', discountValue: 20,
+            sizes: [{ size: 'M', stock: 1 }],
+          },
+        ],
+      } as unknown as CreateProductDto,
+      [image(0), image(1)],
+    );
+    const [black, red] = view.colorVariants;
+    expect([black.price, black.sellingPrice, black.costPrice]).toEqual([2000, 2000, 1000]);
+    expect([red.price, red.sellingPrice, red.costPrice]).toEqual([2500, 2000, 1200]);
+    expect(view.minPrice).toBe(2000);
+    expect(view.maxPrice).toBe(2000);
   });
 });

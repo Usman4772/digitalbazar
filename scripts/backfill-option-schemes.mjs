@@ -6,8 +6,6 @@
  *  - DRY RUN by default: prints what would change, writes nothing.
  *  - With --apply it only $sets fields that are missing/null. It never
  *    touches sizes, stock, prices, images or variant ids (carts/orders stay valid).
- *  - Products whose stored sizes do not fit their category (e.g. S/M/L on a
- *    tech product) are only REPORTED for the partner to fix in the form.
  *
  * Usage:
  *   node scripts/backfill-option-schemes.mjs            # dry run
@@ -49,18 +47,6 @@ const PRESETS = {
   volume: ['30ML', '50ML', '100ML'],
   bangle: ['2.4', '2.6', '2.8', '2.10', 'ADJUSTABLE'],
 };
-const ALLOWED = {
-  clothing: ['letter', 'waist', 'none', 'custom'],
-  shoes: ['shoe', 'shoe-kids', 'none', 'custom'],
-  jewelry: ['none', 'ring', 'bangle', 'custom'],
-  accessories: ['none', 'ring', 'bangle', 'custom'],
-  perfumes: ['none', 'volume', 'custom'],
-  handbags: ['none', 'custom'],
-  gifts: ['none', 'custom'],
-  furniture: ['none', 'custom'],
-  audio: ['none', 'custom'],
-};
-
 function infer(values) {
   if (!values.length) return 'letter';
   if (values.every((v) => v === NO_OPTION_VALUE)) return 'none';
@@ -87,7 +73,6 @@ const cursor = db.collection('products').find(
 );
 
 let planned = 0;
-const mismatched = [];
 for await (const p of cursor) {
   const business = businesses.get(String(p.businessId));
   const category = p.category ?? (business ? categories.get(String(business.categoryId)) ?? null : null);
@@ -96,9 +81,6 @@ for await (const p of cursor) {
   const set = {};
   if (!p.category && category) set.category = category;
   if (!p.optionScheme) set.optionScheme = scheme;
-  if (category && ALLOWED[category] && !ALLOWED[category].includes(scheme)) {
-    mismatched.push(`${p._id}  ${p.name}  [${category}] uses ${scheme}: ${[...new Set(values)].join(', ')}`);
-  }
   if (!Object.keys(set).length) continue;
   planned += 1;
   console.log(`${APPLY ? 'SET ' : 'WOULD SET'} ${p._id} ${p.name} → ${JSON.stringify(set)}`);
@@ -106,10 +88,4 @@ for await (const p of cursor) {
 }
 
 console.log(`\n${APPLY ? 'Updated' : 'Would update'} ${planned} product(s).`);
-if (mismatched.length) {
-  console.log(
-    `\n${mismatched.length} product(s) keep sizes that don't fit their category (left unchanged; partner can switch to "No size" in the edit form):`,
-  );
-  for (const line of mismatched) console.log(`  ${line}`);
-}
 await mongoose.disconnect();

@@ -141,9 +141,11 @@ export class CreateProductDto {
   @MinLength(2)
   name: string;
 
+  /** Optional — the storefront hides the "About this item" block when blank. */
+  @IsOptional()
   @IsString()
-  @MinLength(10)
-  description: string;
+  @MaxLength(600)
+  description?: string;
 
   @Transform(parseColorVariants)
   @IsArray()
